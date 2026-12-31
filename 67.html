@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QuoteFollow</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--navy:#0b2149;--blue:#2563eb;--bg:#f3f5f9;--card:#fff;--ink:#14213d;--line:#d9e0ec}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+nav{background:var(--navy);padding:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}nav b{color:#fff;margin-right:auto;font-size:20px}
+main{max-width:960px;margin:auto;padding:16px}h1{font-size:clamp(28px,7vw,48px);line-height:1.1;color:var(--navy)}
+button{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}.card big{display:block;font-size:26px;font-weight:700}
+input,select,textarea{width:100%;font:inherit;padding:9px;border:1px solid var(--line);border-radius:8px;margin:2px 0 10px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{padding:8px;border-bottom:1px solid var(--line);text-align:left}
+</style></head><body><nav id="nav"></nav><main id="app"></main><script>
+// 1. Paste your Supabase Project URL and anon/publishable key. NEVER the secret or service_role key.
+const URL_='https://eovdseoxwrejdljtoxoh.supabase.co', KEY='sb_publishable_1jH_1iAbBnmrw6y-nqdftg_aoRfO1_k';
+const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let db,user,biz,cust=[],quotes=[],recovering=false;
+try{db=supabase.createClient(URL_,KEY)}catch(e){}
+const nav=items=>{$('#nav').innerHTML='<b>QuoteFollow</b>';items.forEach(([t,f])=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;$('#nav').append(b)})};
+async function run(p){const r=await p;if(r.error){alert(r.error.message);throw r.error}return r.data}
+function form(title,fields,save,label='Save'){
+ $('#app').innerHTML=`<form class="card"><h2>${title}</h2>`+fields.map(([k,l,type='text',v='',opts])=>`<label>${l}`+(opts?`<select name="${k}">${opts.map(([a,b])=>`<option value="${esc(a)}" ${a==v?'selected':''}>${esc(b)}</option>`).join('')}</select>`:type=='area'?`<textarea name="${k}">${esc(v)}</textarea>`:`<input name="${k}" type="${type}" value="${esc(v)}" ${['email','password','number','date'].includes(type)?'':''} step="any">`)+'</label>').join('')+`<button>${label}</button></form>`;
+ $('form').onsubmit=async e=>{e.preventDefault();await save(Object.fromEntries(new FormData(e.target)))}}
+function landing(){nav([['Log in',()=>auth('in')],['Get started free',()=>auth('up')]]);
+ $('#app').innerHTML=`<h1>Stop Losing Jobs Because You Forgot to Follow Up.</h1><p>Track every quote and see who to follow up with today, so fewer jobs slip away.</p><button onclick="auth('up')">Get started free</button>
+ <h2>Features</h2><div class="grid">${['Quote tracking','Follow-up dates','Customer history','Ready-to-send follow-up emails'].map(x=>`<div class="card">${x}</div>`).join('')}</div>
+ <h2>How it works</h2><ol><li>Add your customer and quote.</li><li>Pick a follow-up date.</li><li>Send the drafted email when it’s due.</li></ol>
+ <h2>Planned pricing</h2><div class="grid">${[['Starter',19],['Professional',39],['Business',79]].map(([n,p])=>`<div class="card">${n}<big>$${p}/mo</big>7-day free trial</div>`).join('')}</div>
+ <h2>FAQ</h2><details><summary>Are emails sent automatically?</summary>Not yet. You review and send each one.</details><details><summary>Can others see my data?</summary>Database rules limit each business to its own records.</details><footer><p>© 2026 QuoteFollow</p></footer>`}
+function auth(mode){nav([['Home',landing]]);
+ const up=mode=='up';form(up?'Create account':'Log in',[['email','Email','email'],['password','Password (6+ characters)','password']],async v=>{
+  if(up){const d=await run(db.auth.signUp(v));if(!d.session)alert('Check your email to confirm, then log in.')}else await run(db.auth.signInWithPassword(v))},up?'Sign up':'Log in');
+ const b=document.createElement('button');b.textContent='Reset password';b.onclick=async()=>{const email=$('[name=email]').value;if(!email)return alert('Type your email first.');await run(db.auth.resetPasswordForEmail(email,{redirectTo:location.href.split('#')[0]}));alert('Check your email.')};$('#app').append(b)}
+async function load(){biz=await run(db.from('businesses').select().single());cust=await run(db.from('customers').select().order('name'));quotes=await run(db.from('quotes').select().order('quote_date',{ascending:false}))}
+const menu=()=>nav([['Dashboard',dash],['New quote',()=>editQ()],['Customers',()=>customers()],['Settings',settings],['Log out',()=>db.auth.signOut()]]);
+const who=q=>cust.find(c=>c.id==q.customer_id)||{};
+function table(list){return list.length?'<div class="scroll"><table><tr><th>Customer<th>Amount<th>Sent<th>Follow-up<th>Status<th>Actions</tr>'+list.map(q=>`<tr><td>${esc(who(q).name)}<br><small>${esc(q.title)}</small><td>$${(+q.amount).toLocaleString()}<td>${q.quote_date}<td>${q.next_follow_up||'—'}<td>${q.status}<td><button onclick="editQ('${q.id}')">Edit</button> <button onclick="mail('${q.id}')">Email</button> <button onclick="del('quotes','${q.id}')">Delete</button>`).join('')+'</table></div>':'<p>No quotes yet. Add a customer, then create a quote.</p>'}
+function dash(){menu();const n=s=>quotes.filter(q=>q.status==s).length, open=q=>['Pending','Follow-up scheduled'].includes(q.status);
+ $('#app').innerHTML='<h2>Dashboard</h2><div class="grid">'+[['Total quotes',quotes.length],['Pending',n('Pending')],['Accepted',n('Accepted')],['Total value','$'+quotes.reduce((a,q)=>a+ +q.amount,0).toLocaleString()],['Scheduled follow-ups',quotes.filter(q=>open(q)&&q.next_follow_up).length]].map(([a,b])=>`<div class="card">${a}<big>${b}</big></div>`).join('')+'</div><h3>Recent quotes</h3><div class="card">'+table(quotes)+'</div>'}
+function editQ(id){menu();if(!cust.length){alert('Add a customer first.');return editC()}const q=quotes.find(x=>x.id==id)||{};
+ form(id?'Edit quote':'New quote',[['customer_id','Customer','',q.customer_id,cust.map(c=>[c.id,c.name])],['title','Quote title','text',q.title],['description','Description','area',q.description],['amount','Amount ($)','number',q.amount||0],['quote_date','Quote date','date',q.quote_date||new Date().toLocaleDateString('en-CA')],['next_follow_up','Next follow-up','date',q.next_follow_up],['status','Status','',q.status||'Draft',['Draft','Pending','Follow-up scheduled','Accepted','Declined','Expired'].map(s=>[s,s])],['notes','Internal notes','area',q.notes]],async v=>{v.next_follow_up=v.next_follow_up||null;v.business_id=biz.id;if(!v.title.trim())return alert('Add a title.');await run(id?db.from('quotes').update(v).eq('id',id):db.from('quotes').insert(v));await load();dash()})}
+function customers(term=''){menu();$('#app').innerHTML=`<h2>Customers</h2><button onclick="editC()">Add customer</button><input id="s" placeholder="Search, then press Enter" value="${esc(term)}">`+cust.filter(c=>(c.name+c.email).toLowerCase().includes(term.toLowerCase())).map(c=>`<div class="card"><b>${esc(c.name)}</b> ${esc(c.email)}<p><button onclick="editC('${c.id}')">Edit</button> <button onclick="del('customers','${c.id}')">Delete</button></p>${table(quotes.filter(q=>q.customer_id==c.id))}</div>`).join('');$('#s').onchange=e=>customers(e.target.value)}
+function editC(id){menu();const c=cust.find(x=>x.id==id)||{};form('Customer',[['name','Name','text',c.name],['email','Email','email',c.email]],async v=>{if(!v.name.trim())return alert('Add a name.');v.business_id=biz.id;await run(id?db.from('customers').update(v).eq('id',id):db.from('customers').insert(v));await load();customers()})}
+async function del(t,id){if(!confirm(t=='customers'?'Delete this customer and their quotes?':'Delete this quote?'))return;await run(db.from(t).delete().eq('id',id));await load();t=='quotes'?dash():customers()}
+function mail(id){const q=quotes.find(x=>x.id==id),c=who(q);location.href=`mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent('Following up: '+q.title)}&body=${encodeURIComponent(`Hi ${c.name},\n\nJust checking in on your quote for ${q.title} ($${q.amount}). Any questions?\n\n${biz.signature||biz.name}`)}`}
+function settings(){menu();form('Settings',[['name','Business name','text',biz.name],['email','Business email','email',biz.email],['phone','Phone','tel',biz.phone],['website','Website','text',biz.website],['signature','Email signature','area',biz.signature]],async v=>{await run(db.from('businesses').update(v).eq('id',biz.id));await load();alert('Saved.')});
+ const b=document.createElement('button');b.textContent='Change password';b.onclick=newPass;$('#app').append(b)}
+function newPass(){form('New password',[['password','New password','password']],async v=>{await run(db.auth.updateUser(v));recovering=false;alert('Password changed.');await load();dash()})}
+if(!db){landing();$('#app').insertAdjacentHTML('afterbegin','<p class="card">Setup needed: add your Supabase URL and key in index.html.</p>');window.auth=()=>alert('Finish setup first.')}
+else db.auth.onAuthStateChange((ev,s)=>setTimeout(async()=>{if(ev=='PASSWORD_RECOVERY'){recovering=true;return newPass()}if(recovering)return;if(!s){user=null;return landing()}if(user==s.user.id)return;user=s.user.id;await load();dash()},0));
+</script></body></html>
